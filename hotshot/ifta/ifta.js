@@ -47,14 +47,19 @@
     return row.querySelector('[data-field="' + name + '"]');
   }
 
+  var showingExamples = true;
+  var fleetFields = ["totalFleetMiles", "totalFleetGallons", "fleetMpg"];
+
   function read() {
     return {
+      totalFleetMiles: document.getElementById('totalFleetMiles').value,
+      totalFleetGallons: document.getElementById('totalFleetGallons').value,
       fleetMpg: document.getElementById('fleetMpg').value,
       jurisdictions: rowEls().map(function (row) {
         return {
           name: field(row, 'name').value,
-          miles: field(row, 'miles').value,
-          gallonsPurchased: field(row, 'gallonsPurchased').value,
+          taxableMiles: field(row, 'taxableMiles').value,
+          taxPaidGallons: field(row, 'taxPaidGallons').value,
           ratePerGallon: field(row, 'ratePerGallon').value,
         };
       }),
@@ -96,22 +101,22 @@
       '<p class="ifta-row-head"><span class="ifta-row-title" data-row-title></span><button class="ifta-remove" type="button" data-remove>REMOVE</button></p>' +
       '<div class="mini"><label for="' + id + '-name">JURISDICTION</label>' +
       '<input id="' + id + '-name" data-field="name" type="text" maxlength="12" placeholder="e.g. TN"></div>' +
-      '<div class="mini"><label for="' + id + '-miles">MILES DRIVEN</label>' +
-      '<input id="' + id + '-miles" data-field="miles" type="number" inputmode="decimal" step="any" min="0"></div>' +
-      '<div class="mini"><label for="' + id + '-gal">GALLONS BOUGHT</label>' +
-      '<input id="' + id + '-gal" data-field="gallonsPurchased" type="number" inputmode="decimal" step="any" min="0"></div>' +
+      '<div class="mini"><label for="' + id + '-miles">TAXABLE MILES</label>' +
+      '<input id="' + id + '-miles" data-field="taxableMiles" type="number" inputmode="decimal" step="any" min="0"></div>' +
+      '<div class="mini"><label for="' + id + '-gal">ELIGIBLE TAX-PAID GALLONS</label>' +
+      '<input id="' + id + '-gal" data-field="taxPaidGallons" type="number" inputmode="decimal" step="any" min="0"></div>' +
       '<div class="mini"><label for="' + id + '-rate">RATE $/GAL</label>' +
       '<input id="' + id + '-rate" data-field="ratePerGallon" type="number" inputmode="decimal" step="any" min="0" aria-describedby="' + id + '-rate-hint">' +
-      '<span class="hint" id="' + id + '-rate-hint">From the current IFTA matrix.</span></div>';
+      '<span class="hint" id="' + id + '-rate-hint">From the IFTA matrix for the quarter and fuel type.</span></div>';
     return div;
   }
 
   function view(v) {
     var out = { rows: [] };
     var mpgText = gal(v.mpgUsed) + ' mpg' + (v.mpgOverridden ? ' (your own figure)' : '');
-    var example = rowsBox.querySelector('.ifta-row.is-example') ? ' - EXAMPLE numbers, type over them' : '';
+    var example = showingExamples ? ' - EXAMPLE data; clear all inputs for your quarter' : '';
     if (v.taxComplete) {
-      out.label = v.totalTax < 0 ? 'NET CREDIT' : 'NET TAX DUE';
+      out.label = v.totalTax < 0 ? 'ESTIMATED NET CREDIT' : 'ESTIMATED NET TAX DUE';
       out.main = usd(Math.abs(v.totalTax));
       out.status = 'Fleet MPG ' + gal(v.mpgUsed) + (v.mpgOverridden ? ' (yours)' : '') + example;
     } else {
@@ -119,11 +124,17 @@
       out.main = gal(v.mpgUsed);
       out.status = 'Add a rate for ' + v.rowsMissingRate + (v.rowsMissingRate === 1 ? ' row' : ' rows') + ' to see the tax due' + example;
     }
-    out.rows.push(['Total miles', num(v.totalMiles)]);
-    out.rows.push(['Total gallons bought', gal(v.totalGallonsPurchased)]);
+    if (v.totalFleetMiles == null) {
+      out.rows.push(['Fleet totals not entered', 'Cross-check unavailable']);
+    } else {
+      out.rows.push(['Total fleet miles', num(v.totalFleetMiles)]);
+      out.rows.push(['Total fleet gallons', gal(v.totalFleetGallons)]);
+    }
+    out.rows.push(['Jurisdiction taxable miles', num(v.totalTaxableMiles)]);
+    out.rows.push(['Eligible tax-paid gallons', gal(v.totalTaxPaidGallons)]);
     out.rows.push(['Fleet MPG used - ' + (v.mpgOverridden ? 'the figure you typed' : 'miles / gallons'), mpgText]);
     v.jurisdictions.forEach(function (j) {
-      var label = j.name + ': ' + gal(j.taxableGallons) + ' taxable - ' + gal(j.gallonsPurchased) + ' bought = ' + gal(j.netTaxableGallons) + ' net gal';
+      var label = j.name + ': ' + gal(j.taxableGallons) + ' taxable - ' + gal(j.taxPaidGallons) + ' tax-paid = ' + gal(j.netTaxableGallons) + ' net gal';
       if (j.tax == null) {
         out.rows.push([label + ' (no rate yet)', '--']);
       } else {
@@ -132,18 +143,20 @@
     });
     out.rows.push(['Net taxable gallons, all rows', gal(v.netTaxableGallons)]);
     if (v.totalTax != null) {
-      out.rows.push([v.taxComplete ? 'Net tax due (credit if negative)' : 'Tax on the rows with a rate (incomplete)', usd(v.totalTax), v.taxComplete ? 'net' : 'key']);
+      out.rows.push(['Estimated net tax (credit if negative)', usd(v.totalTax), 'net']);
     }
     return out;
   }
 
   function run() {
+    if (announceEl) announceEl.textContent = '';
     var input = read();
     var result = window.ProjectCalc.compute(tool, input);
     if (!result.ok) {
-      var allBlank = input.jurisdictions.every(function (j) { return !j.miles && !j.gallonsPurchased && !j.ratePerGallon; });
+      var allBlank = fleetFields.every(function (key) { return !input[key]; }) &&
+        input.jurisdictions.every(function (j) { return !j.name.trim() && !j.taxableMiles && !j.taxPaidGallons && !j.ratePerGallon; });
       card.classList.toggle('is-error', !allBlank);
-      labelEl.textContent = allBlank ? 'ENTER YOUR MILES AND GALLONS' : 'CHECK YOUR NUMBERS';
+      labelEl.textContent = allBlank ? 'ENTER YOUR FLEET AND JURISDICTION INPUTS' : 'CHECK YOUR NUMBERS';
       mainEl.textContent = allBlank ? '--' : result.error;
       statusEl.textContent = '';
       statusEl.className = 'readout-status';
@@ -193,10 +206,13 @@
     var rows = rowEls();
     rows.slice(1).forEach(function (r) { r.remove(); });
     var first = rows[0];
-    ['name', 'miles', 'gallonsPurchased', 'ratePerGallon'].forEach(function (f) { field(first, f).value = ''; });
+    ['name', 'taxableMiles', 'taxPaidGallons', 'ratePerGallon'].forEach(function (f) { field(first, f).value = ''; });
+    fleetFields.forEach(function (id) { document.getElementById(id).value = ''; });
+    showingExamples = false;
     first.classList.remove('is-example');
+    first.querySelectorAll('.hint').forEach(function (hint) { hint.textContent = 'From the IFTA matrix for the quarter and fuel type.'; });
     refreshRows();
-    field(first, 'name').focus();
+    document.getElementById('totalFleetMiles').focus();
     run();
   });
 

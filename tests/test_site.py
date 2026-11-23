@@ -215,7 +215,7 @@ class SiteContract(unittest.TestCase):
                     continue
                 if href.startswith("#") and len(href) > 1:
                     continue
-                target = (path.parent / unquote(href.split("#", 1)[0])).resolve()
+                target = (path.parent / unquote(urlparse(href).path)).resolve()
                 if not target.exists():
                     broken.append(f"{path.relative_to(ROOT)} -> {href}")
         self.assertEqual(broken, [])
@@ -227,7 +227,7 @@ class SiteContract(unittest.TestCase):
             for src in re.findall(r'src="([^"]+)"', html) + re.findall(r'href="([^"]+\.css)"', html):
                 if src.startswith(("http://", "https://")):
                     continue
-                target = (path.parent / src).resolve()
+                target = (path.parent / unquote(urlparse(src).path)).resolve()
                 if not target.exists():
                     missing.append(f"{path.relative_to(ROOT)} -> {src}")
         self.assertEqual(missing, [])
@@ -435,16 +435,16 @@ class SiteContract(unittest.TestCase):
         self.assertIn("Excel", doc.title)
         self.assertIn("IFTA", doc.title)
         # script order: site config, analytics, engine, then the page's own script (not tools.js)
-        order = [html.find(s) for s in ('src="../config.js"', 'src="../../assets/track.js"', 'src="../../engine/calc-engine.js"', 'src="ifta.js"')]
+        order = [html.find(s) for s in ('src="../config.js"', 'src="../../assets/track.js"', 'src="../../engine/calc-engine.js?v=ifta-2"', 'src="ifta.js?v=ifta-2"')]
         self.assertNotIn(-1, order)
         self.assertEqual(order, sorted(order))
         self.assertNotIn("tools.js", html)
         self.assertNotIn("hotshot.js", html)
 
         # the download: a plain direct link, outside any form, to a file that exists
-        match = re.search(r'<a class="run-btn ifta-download-btn" href="([^"]+\.xlsx)" download>', html)
+        match = re.search(r'<a class="run-btn ifta-download-btn" href="([^"]+\.xlsx(?:\?[^"]+)?)" download>', html)
         self.assertIsNotNone(match, "no direct .xlsx download link")
-        target = (path.parent / match.group(1)).resolve()
+        target = (path.parent / urlparse(match.group(1)).path).resolve()
         self.assertTrue(target.exists(), match.group(1))
         self.assertEqual(target, (ROOT / "hotshot" / "downloads" / "hotshot-math-ifta-worksheet.xlsx").resolve())
         self.assertLess(html.find(match.group(0)), html.find("<form"), "download must not sit inside the calculator form")
@@ -502,33 +502,35 @@ class SiteContract(unittest.TestCase):
         with zipfile.ZipFile(target) as book:
             names = book.namelist()
             self.assertFalse(any("vbaProject" in n for n in names), "macros are not allowed")
-            workbook = book.read("xl/workbook.xml").decode("utf-8")
-            tabs = re.findall(r'<sheet name="([^"]+)"', workbook)
+            self.assertIsNone(book.testzip())
+            ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            workbook = ET.fromstring(book.read("xl/workbook.xml"))
+            tabs = [tab.attrib["name"] for tab in workbook.findall("m:sheets/m:sheet", ns)]
             self.assertEqual(tabs, ["How to use", "Quarter worksheet", "Due dates", "Disclaimer"])
             total_formulas = 0
             for name in names:
                 if not re.match(r"xl/worksheets/sheet\d+\.xml$", name):
                     continue
-                sheet = book.read(name).decode("utf-8")
-                self.assertNotIn('t="e"', sheet, f"{name} has an error value")
-                cells = re.findall(r"<c [^>]*[^/]>.*?</c>", sheet, flags=re.S)
-                for cell in cells:
-                    if "<f>" in cell or "<f " in cell:
+                sheet = ET.fromstring(book.read(name))
+                for cell in sheet.findall(".//m:c", ns):
+                    self.assertNotEqual(cell.get("t"), "e", f"{name}: formula error at {cell.get('r')}")
+                    if cell.find("m:f", ns) is not None:
                         total_formulas += 1
-                        self.assertIn("<v", cell, f"{name}: formula without a cached value")
+                        self.assertIsNotNone(cell.find("m:v", ns), f"{name}: uncached formula at {cell.get('r')}")
             self.assertGreater(total_formulas, 100)
-            # sheet2 is the quarter worksheet: the rate column F15:F44 and the optional MPG B8 are empty
-            quarter = book.read("xl/worksheets/sheet2.xml").decode("utf-8")
+            quarter = ET.fromstring(book.read("xl/worksheets/sheet2.xml"))
+            cells = {c.attrib["r"]: c for c in quarter.findall(".//m:c", ns)}
             for row in range(15, 45):
-                cell = re.search(rf'<c r="F{row}"[^>]*?(?:/>|>(.*?)</c>)', quarter, flags=re.S)
-                self.assertIsNotNone(cell, f"F{row} missing")
-                self.assertNotIn("<v>", cell.group(0), f"F{row} must stay blank: the worksheet ships no rates")
-                self.assertNotIn("<f>", cell.group(0))
-            cell_b8 = re.search(r'<c r="B8"[^>]*?(?:/>|>(.*?)</c>)', quarter, flags=re.S)
-            self.assertNotIn("<v>", cell_b8.group(0))
+                cell = cells.get(f"F{row}")
+                if cell is not None:
+                    self.assertFalse(cell.findtext("m:v", namespaces=ns), f"F{row} ships a rate")
+                    self.assertIsNone(cell.find("m:f", ns))
+            self.assertEqual(float(cells["B7"].findtext("m:v", namespaces=ns)), 5900)
+            self.assertEqual(float(cells["B8"].findtext("m:v", namespaces=ns)), 690)
+            self.assertIsNotNone(cells["B9"].find("m:f", ns))
             strings = book.read("xl/sharedStrings.xml").decode("utf-8")
-            self.assertIn("https://projectcalc-tools.pages.dev/hotshot/", strings + quarter)
-            self.assertIn("Planning worksheet, not tax advice", strings)
+            self.assertIn("https://projectcalc-tools.pages.dev/hotshot/", strings + book.read("xl/worksheets/sheet2.xml").decode("utf-8"))
+            self.assertIn("Planning worksheet, not tax advice", strings + book.read("xl/worksheets/sheet1.xml").decode("utf-8"))
 
     def test_robots_allows_indexing(self) -> None:
         robots = (ROOT / "robots.txt").read_text(encoding="utf-8")
