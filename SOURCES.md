@@ -90,7 +90,7 @@ All read 2026-10-25. Ranges are shown as published; no single figure is treated 
 - Matrack (GPS tracking company), "How to Set the Best Hot Shot Rates Per Mile?", 2026-03-13: typically $1.50–$3.00/mi; no source cited. https://matrackinc.com/how-to-set-best-hot-shot-rates-per-mile/
 - Truckstop (load board), hot shot rate per mile guide, 2024-12-23: generally $1.50/mi; urgent up to $2/mi; low end $1.00–$1.25/mi. https://truckstop.com/blog/hot-shot-rate-per-mile/
 - DAT, "Flatbed Report: The only load-to-truck ratio to rise", 2026-10-19: national flatbed spot linehaul $2.65/mi paid to carriers, prior week, fuel excluded. Class 8 flatbed, shown as context only, not as a hotshot rate. https://www.dat.com/blog/flatbed-report-the-only-load-to-truck-ratio-to-rise
-- U.S. EIA, Gasoline and Diesel Fuel Update: U.S. average on-highway diesel $6.276/gal for the week of 2026-10-19, up $2.656 from a year earlier (year-ago ≈ $3.62). The rates page examples use $6.28. https://www.eia.gov/petroleum/gasdiesel/
+- U.S. EIA, Gasoline and Diesel Fuel Update: U.S. average on-highway diesel $4.786/gal for the week of 2026-12-21, up $1.242 from the week of 2025-12-22 ($3.544). Also cited: $6.352 (2026-10-26) and $3.665 (2025-12-08). The Hotshot page examples use $4.79. Read 2026-12-30. https://www.eia.gov/petroleum/gasdiesel/
 - Not used (could not be read 2026-10-25): otrucking.com rates guide and ZipRecruiter salary pages (both block automated reads); DataTruck's hotshot guide (no publication date).
 - Worked examples on the page are engine output (`hotshot-load`, `hotshot-cost-per-mile`) with labelled example inputs; `tests/engine.test.js` checks the printed numbers.
 

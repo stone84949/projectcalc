@@ -685,18 +685,37 @@ function hotshotPage(slug) {
 }
 
 // Pages print their examples at one dated diesel price; the engine goldens above stay at $3.65.
-const PAGE_DIESEL = 6.28; // EIA U.S. average on-highway diesel, week of Oct 19, 2026
+const PAGE_DIESEL = 4.79; // EIA U.S. average on-highway diesel, week of Dec 21, 2026
 
 test('hotshot panel and guide print the engine example at the page diesel price', () => {
   const v = compute('hotshot-load', { ratePerMile: 2.85, miles: 540, deadheadMiles: 80, fuelPrice: PAGE_DIESEL, truckMpg: 8.4, tolls: 45, factoringPct: 3, minNetPerMile: 1.25 }).values;
-  assert.deepEqual([v.fuelCost, v.factoringFee, v.netToTruck, v.netPerTotalMile, v.verdict], [463.52, 46.17, 984.31, 1.59, 'take']);
+  assert.deepEqual([v.fuelCost, v.factoringFee, v.netToTruck, v.netPerTotalMile, v.verdict], [353.55, 46.17, 1094.28, 1.76, 'take']);
   const panel = fs.readFileSync(path.join(__dirname, '..', 'hotshot', 'index.html'), 'utf8');
   const guide = fs.readFileSync(path.join(__dirname, '..', 'hotshot', 'guides', 'how-to-start-hotshot-trucking.html'), 'utf8');
   for (const [name, html] of [['panel', panel], ['guide', guide]]) {
-    ['$6.28', '-$463.52', '-$46.17', '$984.31', '$1.59/mi'].forEach((t) => assert.ok(html.includes(t), name + ' missing ' + t));
+    ['$4.79', '-$353.55', '-$46.17', '$1,094.28', '$1.76/mi'].forEach((t) => assert.ok(html.includes(t), name + ' missing ' + t));
     assert.ok(!html.includes('$3.65') && !html.includes('1,178.43') && !html.includes('$1.90'), name + ' still prints the old $3.65 example');
   }
-  assert.ok(panel.includes('$1.59/MI NET'), 'panel flag');
+  assert.ok(panel.includes('$1.76/MI NET'), 'panel flag');
+});
+
+test('hotshot guides print the engine examples at the page diesel price', () => {
+  const read = (n) => fs.readFileSync(path.join(__dirname, '..', 'hotshot', 'guides', n), 'utf8');
+  const base = { ratePerMile: 2.85, miles: 540, fuelPrice: PAGE_DIESEL, truckMpg: 8.4, tolls: 45, factoringPct: 3, minNetPerMile: 1.25 };
+  const dead = read('deadhead-miles-real-cost.html');
+  [40, 80, 180].forEach((d) => {
+    const v = compute('hotshot-load', { ...base, deadheadMiles: d }).values;
+    assert.ok(dead.includes(d + ' deadhead - ' + v.totalMiles + ' total mi</span><span>' + usd(v.netPerTotalMile) + '/mi net'), 'deadhead guide at ' + d);
+  });
+  const rates = read('hotshot-rates-per-mile.html');
+  const r = compute('hotshot-load', { ...base, deadheadMiles: 80 }).values;
+  ['-' + usd(r.fuelCost), usd(r.netToTruck) + ' - ' + usd(r.netPerTotalMile) + '/mi'].forEach((s) => assert.ok(rates.includes(s), 'rates guide missing ' + s));
+  const non = read('non-cdl-hotshot-weights-and-math.html');
+  const n = compute('hotshot-load', { ...base, ratePerMile: 2.6, miles: 280, deadheadMiles: 45, truckMpg: 8.9, tolls: 0 }).values;
+  ['-' + usd(n.fuelCost), usd(n.netToTruck) + ' - ' + usd(n.netPerTotalMile) + '/mi'].forEach((s) => assert.ok(non.includes(s), 'non-CDL guide missing ' + s));
+  // No page may keep an example at a different diesel price or week.
+  const pages = ['', 'cost-per-mile', 'deadhead', 'rates-2026'].map((s) => hotshotPage(s)).concat([dead, rates, non, read('how-to-start-hotshot-trucking.html')]);
+  pages.forEach((html) => assert.ok(html.includes(String(PAGE_DIESEL)) && !html.includes('6.28') && !/diesel[^<]*Oct 19/i.test(html)));
 });
 
 test('hotshot pages print the engine worked examples', () => {
@@ -853,9 +872,9 @@ test('weight and 2026 rates pages print the engine numbers', () => {
     .forEach((s) => assert.ok(wp.includes(s), 'weight missing ' + s));
   assert.ok(wp.includes('id="result-main">LIKELY CLASS ' + w.cdl + '<'), 'weight readout should start on the example verdict');
 
-  // Rates page examples: EIA U.S. diesel, week of 2026-10-19 ($6.276), at 10 mpg, 3% factoring, $1.30 minimum.
+  // Rates page examples: EIA U.S. diesel, week of 2026-12-21 ($4.786), at 10 mpg, 3% factoring, $1.30 minimum.
   const rp = hotshotPage('rates-2026');
-  const LOAD = { fuelPrice: 6.28, truckMpg: 10, tolls: 0, factoringPct: 3, minNetPerMile: 1.3 };
+  const LOAD = { fuelPrice: PAGE_DIESEL, truckMpg: 10, tolls: 0, factoringPct: 3, minNetPerMile: 1.3 };
   [
     { miles: 500, ratePerMile: 1.75, deadheadMiles: 100, verdict: 'pass' },
     { miles: 500, ratePerMile: 2.5, deadheadMiles: 100, verdict: 'take' },
@@ -868,14 +887,14 @@ test('weight and 2026 rates pages print the engine numbers', () => {
     assert.ok(rp.includes(ex.verdict === 'take' ? 'TAKE IT</span><span>' + usd(v.netPerTotalMile) : 'PASS</span><span>' + usd(v.netPerTotalMile)));
   });
 
-  const cpm = compute('hotshot-cost-per-mile', { ...CPM_EXAMPLE, fuelPrice: 6.28 }).values;
+  const cpm = compute('hotshot-cost-per-mile', { ...CPM_EXAMPLE, fuelPrice: PAGE_DIESEL }).values;
   [usd(cpm.fixedPerMile, 3), usd(cpm.fuelPerMile, 3), usd(cpm.costPerMile, 3), usd(cpm.minRatePerLoadedMile)]
     .forEach((s) => assert.ok(rp.includes(s), 'rates-2026 missing ' + s));
   // the same operator at $3.65 diesel is the cost per mile page's own example
   assert.ok(rp.includes(usd(compute('hotshot-cost-per-mile', CPM_EXAMPLE).values.minRatePerLoadedMile)));
 
   // a week: 2,000 total miles, 20% deadhead, costs without driver pay or profit
-  const owner = compute('hotshot-cost-per-mile', { ...CPM_EXAMPLE, fuelPrice: 6.28, driverPayPerMile: 0, profitPerMile: 0 }).values;
+  const owner = compute('hotshot-cost-per-mile', { ...CPM_EXAMPLE, fuelPrice: PAGE_DIESEL, driverPayPerMile: 0, profitPerMile: 0 }).values;
   const weekMiles = 2000;
   const loaded = weekMiles * (1 - CPM_EXAMPLE.deadheadPct / 100);
   const weekCost = Math.round(owner.costPerMile * weekMiles);
