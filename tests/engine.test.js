@@ -718,6 +718,14 @@ test('hotshot guides print the engine examples at the page diesel price', () => 
   pages.forEach((html) => assert.ok(html.includes(String(PAGE_DIESEL)) && !html.includes('6.28') && !/diesel[^<]*Oct 19/i.test(html)));
 });
 
+test('rates guide keeps fuel out of the panel minimum', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'hotshot', 'guides', 'hotshot-rates-per-mile.html'), 'utf8');
+  const v = compute('hotshot-cost-per-mile', { truckPayment: 1539, monthlyMiles: 5000, fuelPrice: PAGE_DIESEL, truckMpg: 8.4, maintenancePerMile: 0, driverPayPerMile: 0, deadheadPct: 0, profitPerMile: 0.35 }).values;
+  assert.equal(v.panelMinNetPerMile, 0.66);
+  assert.ok(html.includes('<strong>' + usd(v.panelMinNetPerMile) + '</strong>'), 'guide minimum matches the cost per mile calculator');
+  assert.ok(!html.includes('$1.40/mi floor') && !html.includes('all-in. Enter it once'));
+});
+
 test('hotshot pages print the engine worked examples', () => {
   const c = compute('hotshot-cost-per-mile', { ...CPM_EXAMPLE, fuelPrice: PAGE_DIESEL }).values;
   const cpm = hotshotPage('cost-per-mile');
